@@ -1,4 +1,6 @@
-import { PrismaClient } from '@prisma/client';
+import '../src/config';
+import { demoAccessEnabled } from '../src/config/registration';
+import { Prisma, PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import {
   ROLES,
@@ -14,91 +16,27 @@ import {
   ALUMNI_POST_STATUS,
 } from '@ayush-portal/shared';
 
+if (!demoAccessEnabled(process.env)) {
+  throw new Error('Demo seeding requires explicit opt-in and a local PostgreSQL database whose name ends in _demo. Never seed production.');
+}
+
 const prisma = new PrismaClient();
 
-async function ensureDemoSeeded() {
-  try {
-    const count = await prisma.user.count();
-    if (count > 0) {
-      console.log(`⏭️  Database already has ${count} user(s), skipping full reseed to preserve data.`);
-      // Still guarantee the 3 demo-login emails used by the landing buttons.
-      await ensureDemoAccount('student@demo.com', ROLES.STUDENT, 'password123');
-      await ensureDemoAccount('industry@demo.com', ROLES.INDUSTRY, 'password123');
-      await ensureDemoAccount('admin@demo.com', ROLES.INSTITUTION_ADMIN, 'password123');
-      return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-
-async function ensureDemoAccount(email: string, role: string, password: string) {
-  const existing = await prisma.user.findUnique({ where: { email: email.toLowerCase().trim() } });
-  if (existing) return existing;
-  const passwordHash = await bcrypt.hash(password, 10);
-  let institution = await prisma.institution.findFirst();
-  if (!institution) {
-    institution = await prisma.institution.create({
-      data: { name: 'Audisankara University', type: 'University', location: 'Andhra Pradesh, India' },
-    });
-  }
-  const created = await prisma.user.create({
-    data: { email: email.toLowerCase().trim(), passwordHash, role, institutionId: institution.id },
-  });
-  if (role === ROLES.STUDENT) {
-    await prisma.studentProfile.create({
-      data: {
-        userId: created.id, name: 'Yogendra Chukka', degree: 'B.Tech',
-        departmentName: 'Computer Science & Engineering', branchName: 'Artificial Intelligence & Machine Learning',
-        year: 3, semester: 5, cgpa: 8.2, graduationYear: 2027,
-        portfolioSlug: `demo-${Date.now()}`, careerGoal: 'AI Engineer (LLMs, RAG & Agentic AI)',
-      },
-    });
-  }
-  console.log(`✅ Auto-created missing demo account: ${email}`);
-  return created;
-}
-
 async function main() {
-  console.log('🌱 Starting Engineering Academia-Industry Database Seeding...');
+  await prisma.$transaction(async (prisma) => {
+    const [users, institutions, companies] = await Promise.all([
+      prisma.user.count(), prisma.institution.count(), prisma.company.count(),
+    ]);
+    if (users || institutions || companies) {
+      console.log('Demo database already contains data; no seed changes were made.');
+      return;
+    }
 
-  if (await ensureDemoSeeded()) return;
+    await seedRecords(prisma);
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 120_000 });
+}
 
-  // Clean existing tables in correct FK dependency order
-  await prisma.auditLog.deleteMany();
-  await prisma.mentorshipRequest.deleteMany();
-  await prisma.companyPlacementStat.deleteMany();
-  await prisma.resumeDraft.deleteMany();
-  await prisma.alumniPostLike.deleteMany();
-  await prisma.alumniPostComment.deleteMany();
-  await prisma.alumniPost.deleteMany();
-  await prisma.notification.deleteMany();
-  await prisma.message.deleteMany();
-  await prisma.codingSubmission.deleteMany();
-  await prisma.eventRegistration.deleteMany();
-  await prisma.placedStudent.deleteMany();
-  await prisma.internshipOutcomeStory.deleteMany();
-  await prisma.alumniProfile.deleteMany();
-  await prisma.applicationStatusHistory.deleteMany();
-  await prisma.application.deleteMany();
-  await prisma.portfolioItem.deleteMany();
-  await prisma.studentSkillScore.deleteMany();
-  await prisma.assessmentQuestion.deleteMany();
-  await prisma.mentorshipEvent.deleteMany();
-  await prisma.opportunity.deleteMany();
-  await prisma.careerRole.deleteMany();
-  await prisma.studentProfile.deleteMany();
-  await prisma.academicianProfile.deleteMany();
-  await prisma.user.deleteMany();
-  await prisma.skill.deleteMany();
-  await prisma.branch.deleteMany();
-  await prisma.department.deleteMany();
-  await prisma.company.deleteMany();
-  await prisma.institution.deleteMany();
-
-  console.log('🧹 Cleaned up existing database records.');
-
+async function seedRecords(prisma: Prisma.TransactionClient) {
   const passwordHash = await bcrypt.hash('password123', 10);
 
   // 1. Seed the primary institution: Audisankara University
@@ -1871,7 +1809,7 @@ Use the EduBridge Resume Builder to ensure your resume is ATS-friendly and backe
 main()
   .catch((e) => {
     console.error('❌ Seeding failed:', e);
-    process.exit(1);
+    process.exitCode = 1;
   })
   .finally(async () => {
     await prisma.$disconnect();

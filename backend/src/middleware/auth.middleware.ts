@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../config';
+import { isDemoEmail } from '../config/registration';
 import { prisma } from '../lib/prisma';
 import { UserRole } from '@ayush-portal/shared';
 
@@ -45,7 +46,7 @@ export const authenticateJwt = async (
       },
     });
 
-    if (!user) {
+    if (!user || (!config.demoAccessEnabled && isDemoEmail(user.email))) {
       res.status(401).json({ error: 'User account not found or deactivated.' });
       return;
     }

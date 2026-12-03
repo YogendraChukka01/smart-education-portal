@@ -1,3 +1,4 @@
+import { demoEnabled } from '../lib/demoMode';
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -257,7 +258,7 @@ export const LoginPage: React.FC = () => {
                 <p className="text-xs text-slate-500">Sign in to continue to your placement dashboard.</p>
               </div>
 
-              {/* demo access */}
+              {demoEnabled && <>
               <div className="space-y-3 rounded-3xl border border-indigo-100 bg-gradient-to-b from-indigo-50/80 to-violet-50/50 p-4">
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-indigo-900">
@@ -302,6 +303,8 @@ export const LoginPage: React.FC = () => {
                   </span>
                 </div>
               </div>
+
+              </>}
 
               {/* credential form */}
               <form onSubmit={handleSubmit} className="space-y-4">

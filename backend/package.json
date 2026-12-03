@@ -11,7 +11,7 @@
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
     "db:generate": "prisma generate",
-    "test": "tsx src/services/matching.engine.test.ts"
+    "test": "node --import tsx src/services/matching.engine.test.ts && node --import tsx --test src/config/registration.test.ts"
   },
   "dependencies": {
     "@ayush-portal/shared": "*",
