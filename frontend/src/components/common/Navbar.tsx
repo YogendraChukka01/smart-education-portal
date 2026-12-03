@@ -1,3 +1,4 @@
+import { demoEnabled } from '../../lib/demoMode';
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -642,7 +643,7 @@ export const Navbar: React.FC = () => {
                         </Link>
                       )}
 
-                      {/* Evaluator Quick Role Switcher */}
+                      {demoEnabled && <>
                       <div className="pt-2 border-t border-slate-100 px-3 py-1.5">
                         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 flex items-center gap-1">
                           <Sparkles className="w-3 h-3 text-amber-500" /> Evaluator Quick Switch
@@ -680,6 +681,8 @@ export const Navbar: React.FC = () => {
                           </button>
                         </div>
                       </div>
+
+                      </>}
 
                       <div className="pt-1 border-t border-slate-100">
                         <button

@@ -87,7 +87,7 @@ The engine compares a student's demonstrated skill levels with opportunity requi
 
 ## Demo accounts
 
-The login page includes one-click demo login buttons. For credential login, the demo password is:
+One-click demo login is available only in the opt-in local demo described below. Never use the demo database for a real deployment. For local demo credential login, the demo password is:
 
 ```text
 password123
@@ -149,13 +149,18 @@ PORT=5000
 CORS_ORIGIN="http://localhost:5173"
 ```
 
-### Generate the client, create tables, and seed demo data
+### Generate the client and create tables
 
 ```powershell
 npm.cmd run build --workspace=shared
 npm.cmd run db:push --workspace=backend
-npm.cmd run db:seed --workspace=backend
 ```
+
+### Optional isolated local demo
+
+Use a separate, empty PostgreSQL database on loopback whose name ends in **_demo**. In the backend environment, set **ENABLE_DEMO_MODE=true** and point **DATABASE_URL** at that demo database. In **frontend/.env.local**, set **VITE_ENABLE_DEMO_MODE=true**; this only enables buttons in the Vite development server. Run **npm run db:push --workspace=backend**, then **npm run db:seed --workspace=backend**. The seeder refuses production, preserves existing data, and commits sample records together.
+
+Public registration creates student accounts only. Staff, recruiters, alumni, and administrators must be provisioned by a trusted portal operator. To associate new student accounts automatically, set **PUBLIC_STUDENT_INSTITUTION_ID** to the approved institution UUID on the backend. If unset, public sign-ups are unaffiliated.
 
 ### Start the backend
 
@@ -203,11 +208,7 @@ The repository includes [`render.yaml`](./render.yaml) for the Render deployment
 4. Review the services in `render.yaml`.
 5. Apply the blueprint.
 6. Confirm `DATABASE_URL`, `JWT_SECRET`, `NODE_ENV`, and `CORS_ORIGIN`.
-7. Run the seed command once after the database is available:
-
-```bash
-npm run db:seed --workspace=backend
-```
+7. Do not run the demo seed against the production database. Provision privileged accounts through a trusted portal operator.
 
 ### Current deployed services
 
@@ -239,7 +240,7 @@ The free Render PostgreSQL plan is intended for testing and has an expiry limit.
 - Backend TypeScript build passes
 - Matching-engine test suite passes
 - Production API health check returns `healthy`
-- Demo accounts and seeded opportunities are available in the deployed environment
+- Demo data and quick-login controls are opt-in and local-only
 
 ## License
 

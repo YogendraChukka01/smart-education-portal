@@ -1,3 +1,4 @@
+import { demoEnabled } from '../lib/demoMode';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { api, isDemoOfflineToken } from '../lib/api';
 import { User, UserRole, ROLES } from '@ayush-portal/shared';
@@ -6,7 +7,7 @@ interface AuthContextType {
   user: User | null;
   token: string | null;
   isLoading: boolean;
-  login: (email: string, password?: string) => Promise<User>;
+  login: (email: string, password: string) => Promise<User>;
   loginWithDemoAccount: (email: string) => Promise<User>;
   refreshUserProfile: () => Promise<void>;
   register: (payload: any) => Promise<User>;
@@ -158,6 +159,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
       if (isDemoOfflineToken(storedToken)) {
+        if (!demoEnabled) {
+          logout();
+          return;
+        }
         const storedUser = readStoredUser();
         if (storedUser && authRequestId.current === myRequest) {
           setUser(storedUser);
@@ -203,7 +208,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const login = async (email: string, password = 'password123'): Promise<User> => {
+  const login = async (email: string, password: string, allowOfflineDemo = false): Promise<User> => {
     const myRequest = ++authRequestId.current;
     setIsLoading(true);
     try {
@@ -217,7 +222,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return newUser;
     } catch (err: any) {
-      const offlineUser = buildOfflineDemoUser(email);
+      const offlineUser = demoEnabled && allowOfflineDemo ? buildOfflineDemoUser(email) : null;
       if (offlineUser) {
         const offlineToken = `demo-${offlineUser.role}-${Date.now()}`;
         persistSession(offlineToken, offlineUser);
@@ -235,7 +240,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginWithDemoAccount = async (email: string): Promise<User> => {
-    return await login(email, 'password123');
+    if (!demoEnabled) throw new Error('Demo mode is disabled.');
+    return await login(email, 'password123', true);
   };
 
   const refreshUserProfile = async (): Promise<void> => {
@@ -270,9 +276,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const switchDemoRole = async (role: UserRole): Promise<User> => {
+    if (!demoEnabled) throw new Error('Demo mode is disabled.');
     const creds = DEMO_CREDENTIALS[role];
     if (!creds) throw new Error(`Unknown role: ${role}`);
-    return await login(creds.email, creds.password);
+    return await login(creds.email, creds.password, true);
   };
 
   return (

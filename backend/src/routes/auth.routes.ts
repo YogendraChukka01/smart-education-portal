@@ -2,45 +2,14 @@ import { Router, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
+import { isDemoEmail, publicRegistrationSchema } from '../config/registration';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { authenticateJwt, AuthRequest } from '../middleware/auth.middleware';
 import { validateBody } from '../middleware/validate.middleware';
-import { ROLES, UserRole } from '@ayush-portal/shared';
+import { ROLES } from '@ayush-portal/shared';
 
 const router = Router();
-
-const registerSchema = z.object({
-  email: z.string().email('Please enter a valid email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
-  role: z.enum([ROLES.STUDENT, ROLES.ACADEMICIAN, ROLES.INDUSTRY, ROLES.INSTITUTION_ADMIN, ROLES.ALUMNI], {
-    errorMap: () => ({ message: 'Please select a valid role' }),
-  }),
-  institutionId: z.string().optional().nullable(),
-  companyId: z.string().optional().nullable(),
-  // Profile specific fields
-  name: z.string().min(2, 'Name must be at least 2 characters'),
-  degree: z.string().optional().nullable(),
-  departmentName: z.string().optional().nullable(),
-  branchName: z.string().optional().nullable(),
-  year: z.coerce.number().int().min(1).max(5).optional().nullable(),
-  semester: z.coerce.number().int().min(1).max(8).optional().nullable(),
-  cgpa: z.coerce.number().min(0).max(10).optional().nullable(),
-  graduationYear: z.coerce.number().int().min(1970).max(2035).optional().nullable(),
-  department: z.string().optional().nullable(),
-  designation: z.string().optional().nullable(),
-  specialization: z.string().optional().nullable(),
-  expertiseTags: z.union([z.array(z.string()), z.string().transform((s) => [s])]).optional().nullable(),
-  companyName: z.string().optional().nullable(),
-  industryType: z.string().optional().nullable(),
-  companyDescription: z.string().optional().nullable(),
-  institutionName: z.string().optional().nullable(),
-  institutionType: z.string().optional().nullable(),
-  // Alumni specific
-  company: z.string().optional().nullable(),
-  roleInCompany: z.string().optional().nullable(),
-  experienceYears: z.coerce.number().min(0).max(50).optional().nullable(),
-});
 
 const loginSchema = z.object({
   email: z.string().email('Please enter a valid email address'),
@@ -54,37 +23,15 @@ function generateSlug(name: string): string {
 }
 
 // POST /api/auth/register
-router.post('/register', validateBody(registerSchema), async (req: AuthRequest, res: Response) => {
+router.post('/register', validateBody(publicRegistrationSchema), async (req: AuthRequest, res: Response) => {
   try {
-    const {
-      email,
-      password,
-      role,
-      institutionId,
-      companyId,
-      name,
-      degree,
-      departmentName,
-      branchName,
-      year,
-      semester,
-      cgpa,
-      graduationYear,
-      department,
-      designation,
-      specialization,
-      expertiseTags,
-      companyName,
-      industryType,
-      companyDescription,
-      institutionName,
-      institutionType,
-      company,
-      roleInCompany,
-      experienceYears,
-    } = req.body;
-
-    const normalizedEmail = email.toLowerCase().trim();
+    const { email, password, name, degree, departmentName, branchName, year, semester, cgpa, graduationYear } =
+      publicRegistrationSchema.parse(req.body);
+    const normalizedEmail = email.toLowerCase();
+    if (isDemoEmail(normalizedEmail)) {
+      res.status(400).json({ error: 'Use a non-demo email address to register.' });
+      return;
+    }
 
     const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (existing) {
@@ -93,149 +40,37 @@ router.post('/register', validateBody(registerSchema), async (req: AuthRequest, 
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
-
-    let assignedCompanyId = companyId || null;
-    let assignedInstitutionId = institutionId || null;
-
-    if (role === ROLES.INDUSTRY && !assignedCompanyId && companyName && companyName.trim()) {
-      const cName = companyName.trim();
-      let comp = await prisma.company.findFirst({
-        where: { name: cName },
-      });
-      if (!comp) {
-        comp = await prisma.company.create({
-          data: {
-            name: cName,
-            industryType: industryType || 'Enterprise Software & Cloud Systems',
-            description: companyDescription || `${cName} talent acquisition and corporate recruitment.`,
-            recruiterName: name,
-            recruiterEmail: normalizedEmail,
-          },
-        });
-      }
-      assignedCompanyId = comp.id;
-    }
-
-    if (role === ROLES.INSTITUTION_ADMIN && !assignedInstitutionId && institutionName && institutionName.trim()) {
-      const iName = institutionName.trim();
-      let inst = await prisma.institution.findFirst({
-        where: { name: iName },
-      });
-      if (!inst) {
-        inst = await prisma.institution.create({
-          data: {
-            name: iName,
-            type: institutionType || 'Engineering Autonomous College',
-            code: `INST-${Math.floor(1000 + Math.random() * 9000)}`,
-            placementOfficerName: name,
-            placementOfficerEmail: normalizedEmail,
-          },
-        });
-      }
-      assignedInstitutionId = inst.id;
-    }
-
-    // Default to primary institution if none specified for academic/student/alumni roles
-    if (!assignedInstitutionId && [ROLES.STUDENT, ROLES.ACADEMICIAN, ROLES.ALUMNI].includes(role)) {
-      const defaultInst = await prisma.institution.findFirst({ orderBy: { createdAt: 'asc' } });
-      if (defaultInst) {
-        assignedInstitutionId = defaultInst.id;
-      }
-    }
-
-    const user = await prisma.user.create({
+    const { passwordHash: _, ...user } = await prisma.user.create({
       data: {
         email: normalizedEmail,
         passwordHash,
-        role,
-        institutionId: assignedInstitutionId,
-        companyId: assignedCompanyId,
+        role: ROLES.STUDENT,
+        institutionId: config.publicStudentInstitutionId,
+        studentProfile: {
+          create: {
+            name,
+            degree: degree || 'B.Tech',
+            departmentName: departmentName || 'Computer Science & Engineering',
+            branchName: branchName || 'Computer Science & Engineering',
+            year: year ?? 3,
+            semester: semester ?? 6,
+            cgpa: cgpa ?? 8,
+            graduationYear: graduationYear ?? 2026,
+            portfolioSlug: generateSlug(name),
+          },
+        },
       },
+      include: { studentProfile: true, academicianProfile: true, alumniProfile: true, institution: true, company: true },
     });
-
-    // Create role-specific profiles
-    if (role === ROLES.STUDENT) {
-      await prisma.studentProfile.create({
-        data: {
-          userId: user.id,
-          name: name ? name.trim() : 'Student',
-          degree: degree || 'B.Tech',
-          departmentName: departmentName || 'Computer Science & Engineering',
-          branchName: branchName || 'Computer Science & Engineering',
-          year: year ? Number(year) : 3,
-          semester: semester ? Number(semester) : 6,
-          cgpa: cgpa !== undefined && cgpa !== null ? Number(cgpa) : 8.0,
-          graduationYear: graduationYear ? Number(graduationYear) : 2026,
-          portfolioSlug: generateSlug(name || 'student'),
-        },
-      });
-    } else if (role === ROLES.ACADEMICIAN) {
-      let parsedTags = ['Distributed Systems', 'Software Engineering'];
-      if (expertiseTags) {
-        parsedTags = Array.isArray(expertiseTags) ? expertiseTags : [expertiseTags];
-      } else if (specialization) {
-        parsedTags = [specialization, 'Engineering Pedagogy'];
-      }
-      await prisma.academicianProfile.create({
-        data: {
-          userId: user.id,
-          name: name ? name.trim() : 'Faculty Member',
-          department: department || departmentName || 'Computer Science & Engineering',
-          designation: designation || 'Assistant Professor',
-          specialization: specialization || null,
-          expertiseTags: JSON.stringify(parsedTags),
-        },
-      });
-    } else if (role === ROLES.ALUMNI) {
-      const alumCompany = company || companyName || 'Industry Partner';
-      const alumRole = roleInCompany || designation || 'Software Engineer';
-      await prisma.alumniProfile.create({
-        data: {
-          userId: user.id,
-          name: name ? name.trim() : 'Alumni Member',
-          graduationYear: graduationYear ? Number(graduationYear) : 2022,
-          departmentName: departmentName || 'Computer Science & Engineering',
-          branchName: branchName || 'Computer Science & Engineering',
-          company: alumCompany,
-          role: alumRole,
-          experienceYears: experienceYears !== undefined && experienceYears !== null ? Number(experienceYears) : 3,
-          skills: JSON.stringify(['Java', 'Distributed Systems', 'System Design']),
-          isAvailableForMentorship: true,
-        },
-      });
-    }
-
     const token = jwt.sign(
       { id: user.id, email: user.email, role: user.role },
       config.jwtSecret,
-      { expiresIn: config.jwtExpiresIn as any }
+      { expiresIn: config.jwtExpiresIn as any },
     );
-
-    const fullUser = await prisma.user.findUnique({
-      where: { id: user.id },
-      include: {
-        studentProfile: true,
-        academicianProfile: true,
-        alumniProfile: true,
-        institution: true,
-        company: true,
-      },
-    });
-
-    if (!fullUser) {
-      res.status(500).json({ error: 'Failed to retrieve registered user profile.' });
-      return;
-    }
-
-    const { passwordHash: _, ...safeUser } = fullUser;
-
-    res.status(201).json({
-      token,
-      user: safeUser,
-    });
-  } catch (error: any) {
+    res.status(201).json({ token, user });
+  } catch (error) {
     console.error('Register error:', error);
-    res.status(500).json({ error: error.message || 'Registration failed due to an internal server error.' });
+    res.status(500).json({ error: 'Registration failed due to an internal server error.' });
   }
 });
 
@@ -256,7 +91,7 @@ router.post('/login', validateBody(loginSchema), async (req: AuthRequest, res: R
       },
     });
 
-    if (!user) {
+    if (!user || (!config.demoAccessEnabled && isDemoEmail(user.email))) {
       res.status(401).json({ error: 'Invalid email or password.' });
       return;
     }
@@ -643,6 +478,10 @@ router.get('/institution', async (_req, res: Response) => {
 
 // GET /api/auth/demo-accounts
 router.get('/demo-accounts', async (_req, res) => {
+  if (!config.demoAccessEnabled) {
+    res.sendStatus(404);
+    return;
+  }
   try {
     const demoAccounts = [
       {

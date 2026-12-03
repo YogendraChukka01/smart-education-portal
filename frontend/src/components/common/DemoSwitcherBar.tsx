@@ -1,3 +1,4 @@
+import { demoEnabled } from '../../lib/demoMode';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -79,6 +80,8 @@ export const DemoSwitcherBar: React.FC = () => {
       console.error('Demo switcher error:', err);
     }
   };
+
+  if (!demoEnabled) return null;
 
   return (
     <div className="bg-slate-900 text-slate-200 border-b border-slate-800 text-xs py-2 px-4 shadow-sm select-none">
